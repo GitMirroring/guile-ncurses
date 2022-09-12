@@ -168,17 +168,38 @@ gucu_newterm (SCM type, SCM outp, SCM inp)
   SCM outp_fileno = scm_fileno (outp);
   int c_outp_fileno_orig = scm_to_int (outp_fileno);
   int c_outp_fileno = dup (c_outp_fileno_orig);
-  FILE *c_outp = fdopen (c_outp_fileno, "wb+");
-  if (c_outp == NULL)
+  FILE *c_outp;
+
+  if (c_outp_fileno == -1)
     return scm_from_int (2);
+  c_outp = fdopen (c_outp_fileno, "wb+");
+  if (c_outp == NULL)
+    {
+      close (c_outp_fileno);
+      return scm_from_int (2);
+    }
 
   SCM inp_fileno = scm_fileno (inp);
   int c_inp_fileno_orig = scm_to_int (inp_fileno);
   int c_inp_fileno = dup (c_inp_fileno_orig);
-  FILE *c_inp = fdopen (c_inp_fileno, "rb");
+  FILE *c_inp;
+
+  if (c_inp_fileno == -1)
+    {
+      fclose (c_outp);
+      close (c_outp_fileno);
+      return scm_from_int (1);
+    }
+
+  c_inp = fdopen (c_inp_fileno, "rb");
 
   if (c_inp == NULL)
-    return scm_from_int (1);
+    {
+      close (c_inp_fileno);
+      fclose (c_outp);
+      close (c_outp_fileno);
+      return scm_from_int (1);
+    }
 
   /* N.B.: Since we've duplicated these file descriptors, we need
      to close the ports on which the originals were based, so that
