@@ -1,7 +1,7 @@
 /*
   curs_port.c
 
-  Copyright 2009, 2010, 2011, 2014, 2016, 2019 Free Software Foundation, Inc.
+  Copyright 2009, 2010, 2011, 2014, 2016, 2019, 2022 Free Software Foundation, Inc.
 
   This file is part of GNU Guile-Ncurses.
 
@@ -205,8 +205,10 @@ gucu_getwin (SCM port)
 {
   FILE *fp;
   WINDOW *c_win;
+#ifndef GUCU_USE_COOKIE
   SCM s_c;
   unsigned char c;
+#endif
 
   SCM_ASSERT (scm_is_true (scm_input_port_p (port)), port, SCM_ARG1,
               "getwin");
@@ -267,8 +269,6 @@ gucu_putwin (SCM win, SCM port)
 
 #ifdef GUCU_USE_COOKIE
   {
-    char *debug_str;
-    size_t debug_len;
     SCM out_string_port;
     size_t i;
 
