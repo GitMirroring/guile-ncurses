@@ -1,3 +1,146 @@
+Mike Gran <spk121@yahoo.com>	2022-09-13
+
+    Update TODO
+    
+    * TODO: updated
+
+Mike Gran <spk121@yahoo.com>	2022-09-13
+
+    Update README.mingw
+    
+    * README.mingw: updated
+
+Mike Gran <spk121@yahoo.com>	2022-09-13
+
+    Update README.cygwin
+    
+    * README.cygwin: updated
+
+Mike Gran <spk121@yahoo.com>	2022-09-13
+
+    Build an unversioned DLL on Cygwin
+    
+    Guile-3.0.x's load library doesn't handle Cygwin's versioned dll
+    naming scheme
+    
+    * configure.ac (dll_version_info): no version info on Cygwin
+
+Mike Gran <spk121@yahoo.com>	2022-09-13
+
+    Update README.openbsd
+    
+    * README.openbsd: updated
+
+Mike Gran <spk121@yahoo.com>	2022-09-13
+
+    Update README.openbsd
+    
+    * README.openbsd: updated
+
+Mike Gran <spk121@yahoo.com>	2022-09-13
+
+    Add fallback configure check when toe not available
+    
+    This is mostly for OpenBSD, which doesn't include toe
+    
+    * configure.ac(HAVE_XTERM_TERMINFO): also compute using infocmp
+
+Mike Gran <spk121@yahoo.com>	2022-09-13
+
+    Prepare for new release
+    
+    * NEWS: updated
+    * README: updated
+    * configure.ac: update version to 3.0 and libversion to 12:1:0
+
+Mike Gran <spk121@yahoo.com>	2022-09-12
+
+    More error checking for failure cases in newterm
+    
+    * src/ncurses/curs_port.c (gucu_newterm): modified
+
+Mike Gran <spk121@yahoo.com>	2022-09-12
+
+    Avoid unused variable warning
+    
+    * src/ncurses/curs_port.c (gucu_newterm): modified
+      (gucu_putwin): modified
+
+Michael Gran <spk121@yahoo.com>	2019-12-17
+
+    Prep guile-3.0 support
+    
+    * configure.ac (GUILE_PKG): prefer 3.0 to 2.2
+    * m4/guile.m4: update from master
+
+Michael Gran <spk121@yahoo.com>	2019-12-17
+
+    Replace srfi-35 custom errors with standard errors
+    
+    * src/ncurses/curses.scm (&curses-error &curses-wrong-type-arg-error)
+      (&curses-out-of-range-error &curses-bad-state-error)
+      (&curses-missing-function-error curses-error? curses-wrong-type-arg-error?)
+      (curses-out-of-range-error? curses-bad-state-error?)
+      (curses-missing-function-error?): removed
+      (typecheck assert-list-of-chars assert-xstring): modified
+      (attr-off! attr-on! attr-set! chgat curs-set color-set! delch)
+      (deleteln getbkgd halfdelay! hline inch inchstr init-color!)
+      (initscr insch insdelln insertln insstr meta! newterm nodelay!)
+      (noqiflush! noraw! overlay overwrite qiflush! raw! set-term!)
+      (start-color! typeahead! unctrl ungetch ungetmouse): modified
+    * doc/guile-ncurses.texi (Errors and Exceptions): remove references
+      to removed error conditions
+
+Michael Gran <spk121@yahoo.com>	2019-11-27
+
+    Incorrect return value in cfsetispeed!
+    
+    * src/ncurses/extra_func.c (gucu_cfsetispeed_x): fix return value
+
+Michael Gran <spk121@yahoo.com>	2019-11-05
+
+    Typos in README.cygwin
+    
+    * README.cygwin
+
+Michael Gran <spk121@yahoo.com>	2019-11-05
+
+    Update README.cygwin and README.mingw
+    
+    * README.cygwin: updated
+    * README.mingw: updated
+
+Michael Gran <spk121@yahoo.com>	2019-11-05
+
+    Updated README.openbsd with current instructions
+    
+    * README.openbsd: updated
+
+Merge: 9848fa8 2406538
+Michael Gran <spk121@yahoo.com>	2019-11-04
+
+    Merge branch 'master' of git.savannah.gnu.org:/srv/git/guile-ncurses
+
+Michael Gran <spk121@yahoo.com>	2019-11-04
+
+    Prepare 3.0 administrivia
+    
+    * ChangeLog: updated
+    * NEWS: updated
+    * README: updated
+    * THANKS: updated
+    * configure.ac: new version numbers
+
+Michael Gran <spk121@yahoo.com>	2019-11-04
+
+    Prepare 3.0 administrivia
+    
+    * ChangeLog: updated
+    * NEWS: updated
+    * README: updated
+    * THANKS: updated
+    * configure.ac: new version numbers
+
 Michael Gran <spk121@yahoo.com>	2019-11-04
 
     nerf menu_gc_refcount test
