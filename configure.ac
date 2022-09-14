@@ -271,7 +271,7 @@ mingw* | os2* | pw32* | cegcc*)
 	[building_shell=yes] ;;
 esac
 case $host_os in
-mingw* )
+mingw* | cygwin* )
 	[dll_version_info=no] ;;
 *)
 	[dll_version_info=yes] ;;
