@@ -8,6 +8,7 @@ The NEWS file for GNU Guile-NCurses
 
 Release 3.1
 - Error checking for failure cases in newterm
+- Don't build versioned in DLL in Cygwin to be compatible with Guile 3.0 
 
 Release 3.0
 
