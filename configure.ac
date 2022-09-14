@@ -487,13 +487,20 @@ AC_CHECK_DECLS([O_RDWR, O_NOCTTY], [], [],
 # Check for system services
 
 AC_CHECK_PROG([TOE],[toe],[yes],[no])
-AS_IF([test "$TOE" = yes],
+AS_IF([test "x$TOE" = xyes],
       [AC_MSG_CHECKING([for the terminfo of xterm])
        havexterm=no
        if toe -a | grep -q xterm
        then havexterm=yes
        fi
-       AC_MSG_RESULT([$havexterm])])
+       AC_MSG_RESULT([$havexterm])],
+       [AC_MSG_CHECKING([for terminfo of xterm using infocmp])
+        havexterm=no
+        if infocmp xterm | grep -q color
+        then havexterm=yes
+	fi
+	AC_MSG_RESULT([$havexterm])])
+
 AM_CONDITIONAL([HAVE_XTERM_TERMINFO],[test "$havexterm" = yes])
 
 ##################
