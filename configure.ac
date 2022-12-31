@@ -47,6 +47,26 @@ AM_PROG_AR
 # from guile.m4
 # sets: GUILE_CFLAGS and GUILE_LDFLAGS
 GUILE_PKG([3.0 2.2])
+
+# We don't use GUILE_PROGS here because we want to be able to succeed
+# even when Guile is not installed into the path.
+
+AC_MSG_CHECKING(for guile executable using pkg-config)
+GUILE=`$PKG_CONFIG --print-errors --variable=guile guile-$GUILE_EFFECTIVE_VERSION`
+AC_MSG_RESULT($GUILE)
+if test "$GUILE" = ""; then
+  AC_MSG_FAILURE(guile not found)
+fi
+AC_SUBST(GUILE)
+
+AC_MSG_CHECKING(for guild using pkg-config)
+GUILD=`$PKG_CONFIG --print-errors --variable=guild guile-$GUILE_EFFECTIVE_VERSION`
+AC_MSG_RESULT($GUILD)
+if test "$GUILD" = ""; then
+  AC_MSG_FAILURE(guild not found)
+fi
+AC_SUBST(GUILD)
+
 GUILE_PROGS
 GUILE_FLAGS
 GUILE_SITE_DIR
@@ -271,9 +291,16 @@ if test -n "$NCURSES_CONFIG"; then
 fi
 AC_MSG_RESULT([$am_terminfodir]);
 AC_SUBST(am_terminfodir)
+
 ##################
 # Initial guess of platform specific options
 
+case $host_os in
+mingw*)
+	[using_win32console=yes] ;;
+*)
+	[using_win32console=no] ;;
+esac
 case $host_os in
 mingw* | cygwin* | os2* | pw32* | cegcc*)
 	[building_dll=yes] ;;
@@ -293,6 +320,7 @@ mingw* | cygwin* )
 	[dll_version_info=yes] ;;
 esac
 
+AM_CONDITIONAL([USING_WIN32CONSOLE], [test "$using_win32console" = yes])
 AM_CONDITIONAL([BUILDING_DLL], [test "$building_dll" = yes])
 AM_CONDITIONAL([BUILDING_SHELL], [test "$building_shell" = yes])
 AM_CONDITIONAL([DLL_VERSION_INFO], [test "$dll_version_info" = yes])
