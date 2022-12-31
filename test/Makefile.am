@@ -24,7 +24,7 @@ AM_TESTS_ENVIRONMENT = \
 	GUILE_AUTO_COMPILE=0; export GUILE_AUTO_COMPILE;
 TEST_EXTENSIONS = .scm
 SCM_LOG_COMPILER = \
-	${top_builddir}/libtool \
+	$(LIBTOOL) \
 	-dlopen ${top_builddir}/src/ncurses/libguile-ncurses.la \
 	--mode=execute $(GUILE)
 AM_SCM_LOG_FLAGS = -L $(abs_top_srcdir)/src -L $(abs_top_srcdir) -s
