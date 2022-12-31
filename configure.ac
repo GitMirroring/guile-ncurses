@@ -256,6 +256,22 @@ AC_CHECK_HEADER([termios.h],
 LT_INIT([dlopen disable-fast-install disable-static win32-dll])
 
 ##################
+# Terminfo
+
+# The MinGW build can't find terminfo because it is in
+# /ucrt64/share/terminfo.  If ncursesw-config is around
+# I can get a terminfo path from them.
+
+AC_CHECK_PROGS(NCURSES_CONFIG, [ncursesw6-config ncurses6-config])
+AC_SUBST(NCURSES_CONFIG)
+AM_CONDITIONAL([USING_NCURSES_CONFIG], [test "x$NCURSES_CONFIG" != "x"])
+AC_MSG_CHECKING([checking ncurses config for terminfo])
+if test -n "$NCURSES_CONFIG"; then
+  am_terminfodir=`$NCURSES_CONFIG --terminfo 2> /dev/null`
+fi
+AC_MSG_RESULT([$am_terminfodir]);
+AC_SUBST(am_terminfodir)
+##################
 # Initial guess of platform specific options
 
 case $host_os in
