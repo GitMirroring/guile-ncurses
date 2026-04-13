@@ -1,7 +1,7 @@
 /*
   extra_func.c
 
-  Copyright 2010, 2011, 2014, 2016, 2019 Free Software Foundation, Inc.
+  Copyright 2010, 2011, 2014, 2016, 2019, 2026 Free Software Foundation, Inc.
 
   This file is part of GNU Guile-Ncurses.
 
@@ -608,44 +608,36 @@ gucu_string_split_at_line_endings (SCM str)
   SCM_ASSERT (scm_is_string (str), str, SCM_ARG1,
               "string-split-at-line-endings");
 
-  long idx, last_idx;
+  const long len = scm_c_string_length (str);
+  long start = 0;
 
-  idx = scm_c_string_length (str);
-  while (idx >= 0)
+  for (long i = 0; i < len; ++i)
     {
-      last_idx = idx;
+      SCM ch = scm_c_string_ref (str, i);
+      int c = scm_to_int (scm_char_to_integer (ch));
 
-      do
+      bool is_line_ending = (c == 0x0D || c == 0x0A || c == 0x85
+                             || c == 0x2028 || c == 0x2029);
+
+      if (is_line_ending)
         {
-          int c =
-            scm_to_int (scm_char_to_integer
-                        (scm_c_string_ref (str, idx - 1)));
-          if ((c == 0xD) | (c == 0xA) || (c == 0x85) || (c == 0x2028)
-              || (c == 2029))
-            break;
-          idx--;
-        }
-      while (idx > 0);
-      if ((idx >= 2)
-          &&
-          (scm_to_int (scm_char_to_integer (scm_c_string_ref (str, idx - 1)))
-           == 0xA)
-          &&
-          (scm_to_int (scm_char_to_integer (scm_c_string_ref (str, idx - 2)))
-           == 0xD))
-        {
-          res = scm_cons (scm_c_substring_copy (str, idx, last_idx), res);
-          idx -= 2;
-        }
-      else if (idx >= 0)
-        {
-          res = scm_cons (scm_c_substring_copy (str, idx, last_idx), res);
-          idx--;
+          /* Add the segment before this ending */
+          res = scm_cons (scm_c_substring_copy (str, start, i), res);
+
+          /* Handle CRLF as one separator */
+          if (c == 0x0D && i + 1 < len
+              && scm_to_int (scm_char_to_integer (scm_c_string_ref (str, i + 1))) == 0x0A)
+            ++i;
+
+          start = i + 1;
         }
     }
 
+  /* Add the final segment */
+  res = scm_cons (scm_c_substring_copy (str, start, len), res);
+
   scm_remember_upto_here_1 (str);
-  return res;
+  return scm_reverse_x (res, SCM_EOL);
 }
 
 void
