@@ -1,6 +1,6 @@
 # Process this file with autoconf to produce a configure script
 
-# Copyright (C) 2009, 2010, 2011, 2013, 2014, 2016, 2017, 2019, 2022 Free Software Foundation, Inc.
+# Copyright (C) 2009, 2010, 2011, 2013, 2014, 2016, 2017, 2019, 2022, 2026 Free Software Foundation, Inc.
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU Lesser General Public License as
@@ -24,7 +24,7 @@ AC_INIT([GNU Guile-Ncurses],[3.1],[bug-guile-ncurses@gnu.org])
 AC_CONFIG_AUX_DIR([build_aux])
 AM_INIT_AUTOMAKE([gnu std-options -Wall])
 
-AC_PREREQ(2.60)
+AC_PREREQ([2.73])
 AC_USE_SYSTEM_EXTENSIONS([_GNU_SOURCE])
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_SRCDIR([config.h.in])
