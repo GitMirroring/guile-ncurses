@@ -1,7 +1,7 @@
 /*
   form_type.c
 
-  Copyright 2009, 2010, 2011, 2014, 2016, 2019 Free Software Foundation, Inc.
+  Copyright 2009, 2010, 2011, 2014, 2016, 2019, 2027 Free Software Foundation, Inc.
 
   This file is part of GNU Guile-Ncurses.
 
@@ -23,6 +23,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <limits.h>
 #include <libguile.h>
 #include <stdio.h>
 #include <string.h>
@@ -48,8 +49,64 @@
 SCM form_fo_type;
 SCM field_fo_type;
 
-void gc_free_field (SCM x);
-void gc_free_form (SCM x);
+typedef struct field_owner
+{
+  FIELD *field;
+  int refcount;
+  struct field_owner *next;
+} field_owner;
+
+static field_owner *field_owners;
+
+static field_owner *
+field_owner_find (FIELD *field)
+{
+  field_owner *owner;
+  for (owner = field_owners; owner != NULL; owner = owner->next)
+    {
+      if (owner->field == field)
+        return owner;
+    }
+
+  return NULL;
+}
+
+static void
+field_owner_unregister (FIELD *field)
+{
+  field_owner **pp;
+
+  for (pp = &field_owners; *pp != NULL; pp = &(*pp)->next)
+    {
+      if ((*pp)->field == field)
+        {
+          field_owner *owner = *pp;
+          *pp = owner->next;
+          free (owner);
+          return;
+        }
+    }
+}
+
+static void
+field_free_underlying (FIELD *field)
+{
+  field_owner_unregister (field);
+  free_field (field);
+}
+
+static void
+field_release_and_maybe_free (FIELD *field)
+{
+  if (!field_decrease_refcount (field))
+    {
+      scm_misc_error ("garbage collection of field",
+                      "refcount underflow", SCM_EOL);
+    }
+
+  if (field_get_refcount (field) == 0)
+    field_free_underlying (field);
+}
 
 // field -- in C, a FIELD.  In Scheme, a foreign object that contains
 // the pointer
@@ -57,34 +114,57 @@ void gc_free_form (SCM x);
 void
 field_init_refcount (FIELD *field)
 {
-  set_field_userptr (field, (void *) 1);
+  field_owner *owner = field_owner_find (field);
+
+  if (owner != NULL)
+    {
+      owner->refcount = 1;
+      return;
+    }
+
+  owner = scm_malloc (sizeof (*owner));
+  owner->field = field;
+  owner->refcount = 1;
+  owner->next = field_owners;
+  field_owners = owner;
 }
 
 bool
 field_increase_refcount (FIELD *field)
 {
-  void *ptr = field_userptr (field);
-  if (ptr >= (void *) INT_MAX)
+  field_owner *owner = field_owner_find (field);
+
+  if (owner == NULL)
     return FALSE;
 
-  set_field_userptr (field, ptr + 1);
+  if (owner->refcount >= INT_MAX)
+    return FALSE;
+
+  owner->refcount++;
   return TRUE;
 }
 
 bool
 field_decrease_refcount (FIELD *field)
 {
-  void *ptr = field_userptr (field);
-  if (ptr == (void *) 0)
+  field_owner *owner = field_owner_find (field);
+
+  if (owner == NULL || owner->refcount == 0)
     return FALSE;
-  set_field_userptr (field, ptr - 1);
+
+  owner->refcount--;
   return TRUE;
 }
 
 int
 field_get_refcount (FIELD *field)
 {
-  return (int) field_userptr (field);
+  field_owner *owner = field_owner_find (field);
+
+  if (owner == NULL)
+    return 0;
+
+  return owner->refcount;
 }
 
 
@@ -181,17 +261,7 @@ gc_free_field (SCM field)
 
   if (f != NULL)
     {
-      field_decrease_refcount (f);
-      if (field_get_refcount (f) == 0)
-        {
-          /* No other #<field> or #<form> is using this field, so we
-             can free its data.  */
-          int ret = free_field (f);
-          if (ret != E_OK)
-            {
-              /* ??? --- what should happen when free fails? */
-            }
-        }
+      field_release_and_maybe_free (f);
       /* Detach the field's data from the field.  */
       scm_foreign_object_set_x (field, 0, NULL);
     }
@@ -284,12 +354,30 @@ gc_free_form (SCM x)
   if (form != NULL)
     {
       int len = field_count (form);
-      FIELD **pfields = form_fields (form);
+      FIELD **pfield_store = NULL;
 
+      if (len > 0)
+        {
+          FIELD **pfields = form_fields (form);
+          if (pfields != NULL)
+            {
+              pfield_store = scm_malloc (sizeof (FIELD *) * len);
+              for (int i = 0; i < len; i++)
+                pfield_store[i] = pfields[i];
+            }
+          else
+            {
+              len = 0;
+            }
+        }
+
+      int free_attempts = 0;
+    freeform:
       retval = free_form (form);
-      scm_foreign_object_set_x (x, 0, NULL);
       if (retval == E_BAD_ARGUMENT)
         {
+          if (pfield_store != NULL)
+            free (pfield_store);
           scm_error_scm (scm_from_locale_symbol ("ncurses"),
                          scm_from_locale_string
                          ("garbage collection of form"),
@@ -298,6 +386,15 @@ gc_free_form (SCM x)
         }
       else if (retval == E_POSTED)
         {
+          if (free_attempts == 0)
+            {
+              unpost_form (form);
+              free_attempts++;
+              goto freeform;
+            }
+
+          if (pfield_store != NULL)
+            free (pfield_store);
           scm_error_scm (scm_from_locale_symbol ("ncurses"),
                          scm_from_locale_string
                          ("garbage collection of form"),
@@ -305,14 +402,15 @@ gc_free_form (SCM x)
                          SCM_BOOL_F);
         }
 
+      scm_foreign_object_set_x (x, 0, NULL);
+
       /* Decrease the refcount and maybe free the fields.  */
       for (int i = 0; i < len; i++)
         {
-          field_decrease_refcount (pfields[i]);
-          if (field_get_refcount (pfields[i]) == 0)
-            free_field (pfields[i]);
+          field_release_and_maybe_free (pfield_store[i]);
         }
-      free (pfields);
+      if (pfield_store != NULL)
+        free (pfield_store);
 
       /* Release the hold on any windows.  */
       scm_foreign_object_set_x (x, 1, SCM_UNPACK_POINTER (SCM_BOOL_F));
@@ -359,6 +457,16 @@ gucu_new_form (SCM fields)
     {
       entry = scm_list_ref (fields, scm_from_int (i));
       c_fields[i] = _scm_to_field (entry);
+      if (!field_increase_refcount (c_fields[i]))
+        {
+          size_t j;
+          for (j = 0; j < i; j++)
+            field_decrease_refcount (c_fields[j]);
+
+          free (c_fields);
+          scm_misc_error ("new-form", "too many references on field ~s",
+                          scm_list_1 (entry));
+        }
     }
   c_fields[len] = (FIELD *) NULL;
 
@@ -366,6 +474,9 @@ gucu_new_form (SCM fields)
 
   if (form == NULL)
     {
+      for (i = 0; i < len; i++)
+        field_decrease_refcount (c_fields[i]);
+
       free (c_fields);
       if (errno == E_BAD_ARGUMENT)
         {
@@ -392,11 +503,6 @@ gucu_new_form (SCM fields)
         abort ();
     }
 
-  for (i = 0; i < len; i++)
-    {
-      entry = scm_list_ref (fields, scm_from_int (i));
-      field_increase_refcount (c_fields[i]);
-    }
   scm_foreign_object_set_x (fobj, 0, form);
 
   return fobj;
@@ -464,46 +570,81 @@ gucu_set_form_fields_x (SCM form, SCM fields)
   if (c_form != NULL)
     {
       FIELD **pfield_prev = NULL;
-      int len_prev;
-      int len_cur;
+      size_t len_prev;
+      size_t len_cur;
 
       /* Hold on to the old fields list.  */
-      len_prev = field_count (c_form);
-      pfield_prev = form_fields (c_form);
+      {
+        int field_count_prev = field_count (c_form);
+        if (field_count_prev > 0)
+          {
+            len_prev = (size_t) field_count_prev;
+            pfield_prev = form_fields (c_form);
+          }
+        else
+          {
+            len_prev = 0;
+          }
+      }
 
       /* Make a new fields list.  */
-      len_cur = scm_to_int (scm_length (fields));
+      len_cur = scm_to_size_t (scm_length (fields));
       c_fields = malloc (sizeof (FIELD *) * (len_cur + 1));
       for (i = 0; i < len_cur; i++)
         {
           entry = scm_list_ref (fields, scm_from_int (i));
           c_fields[i] = _scm_to_field (entry);
+          if (!field_increase_refcount (c_fields[i]))
+            {
+              size_t j;
+              for (j = 0; j < i; j++)
+                field_decrease_refcount (c_fields[j]);
+
+              free (c_fields);
+              scm_misc_error ("set-form-fields!",
+                              "too many references on field ~s",
+                              scm_list_1 (entry));
+            }
         }
       c_fields[len_cur] = (FIELD *) NULL;
 
       /* Attach the new fields to the form.  */
       ret = set_form_fields (c_form, c_fields);
       if (ret == E_BAD_ARGUMENT)
-        scm_out_of_range ("set-form-fields!", fields);
+        {
+          for (i = 0; i < len_cur; i++)
+            field_decrease_refcount (c_fields[i]);
+          free (c_fields);
+          scm_out_of_range ("set-form-fields!", fields);
+        }
       else if (ret == E_CONNECTED)
-        form_connected_error ("set-form-fields!");
+        {
+          for (i = 0; i < len_cur; i++)
+            field_decrease_refcount (c_fields[i]);
+          free (c_fields);
+          form_connected_error ("set-form-fields!");
+        }
       else if (ret == E_POSTED)
-        form_posted_error ("set-form-fields!");
+        {
+          for (i = 0; i < len_cur; i++)
+            field_decrease_refcount (c_fields[i]);
+          free (c_fields);
+          form_posted_error ("set-form-fields!");
+        }
       else if (ret == E_SYSTEM_ERROR)
-        scm_syserror ("set-form-fields!");
-
-      /* Increase the refcount on the new fields.  */
-      for (i = 0; i < len_cur; i++)
-        field_increase_refcount (c_fields[i]);
+        {
+          for (i = 0; i < len_cur; i++)
+            field_decrease_refcount (c_fields[i]);
+          free (c_fields);
+          scm_syserror ("set-form-fields!");
+        }
 
       /* Decrease the refcount on the old fields, and maybe free. */
       if (len_prev > 0 && pfield_prev != NULL)
         {
           for (i = 0; i < len_prev; i++)
             {
-              field_decrease_refcount (pfield_prev[i]);
-              if (field_get_refcount (pfield_prev[i]) == 0)
-                free_field (pfield_prev[i]);
+              field_release_and_maybe_free (pfield_prev[i]);
             }
           free (pfield_prev);
         }
