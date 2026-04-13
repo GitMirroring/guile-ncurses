@@ -1029,6 +1029,9 @@ gucu_keypad_x (SCM win, SCM bf)
   bool c_bf;
   int ret;
 
+  SCM_ASSERT (_scm_is_window (win), win, SCM_ARG1, "keypad!");
+  SCM_ASSERT (scm_is_bool (bf), bf, SCM_ARG2, "keypad!");
+
   c_win = _scm_to_window (win);
   c_bf = scm_to_bool (bf);
 
