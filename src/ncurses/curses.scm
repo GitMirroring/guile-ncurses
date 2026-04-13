@@ -598,7 +598,7 @@ name of the character as as string."
              chars))
     (format port ">")))
 
-(define rtd-xchar (make-record-type "complex-char" '(attr color chars) print-xchar))
+(define rtd-xchar (make-record-type 'complex-char '(attr color chars) print-xchar))
 (define make-xchar (record-constructor rtd-xchar))
 (define xchar? (record-predicate rtd-xchar))
 (define xchar-attr (record-accessor rtd-xchar 'attr))
