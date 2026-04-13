@@ -1,7 +1,7 @@
 /*
   menu_type.c
 
-  Copyright 2009, 2010, 2011, 2014, 2016, 2019 Free Software Foundation, Inc.
+  Copyright 2009, 2010, 2011, 2014, 2016, 2019, 2026 Free Software Foundation, Inc.
 
   This file is part of GNU Guile-Ncurses.
 
@@ -24,6 +24,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <limits.h>
 #include <libguile.h>
 #include <stdio.h>
 #include <string.h>
@@ -47,40 +48,134 @@ SCM item_fo_type;
 void gc_free_item (SCM x);
 void gc_free_menu (SCM x);
 
+typedef struct item_owner
+{
+  ITEM *item;
+  int refcount;
+  char *name;
+  char *description;
+  struct item_owner *next;
+} item_owner;
+
+static item_owner *item_owners;
+
+static item_owner *
+item_owner_find (ITEM *item)
+{
+  item_owner *owner;
+  for (owner = item_owners; owner != NULL; owner = owner->next)
+    {
+      if (owner->item == item)
+        return owner;
+    }
+
+  return NULL;
+}
+
+static void
+item_owner_unregister (ITEM *item)
+{
+  item_owner **pp;
+
+  for (pp = &item_owners; *pp != NULL; pp = &(*pp)->next)
+    {
+      if ((*pp)->item == item)
+        {
+          item_owner *owner = *pp;
+          *pp = owner->next;
+          free (owner);
+          return;
+        }
+    }
+}
+
+static void
+item_free_underlying (ITEM *item)
+{
+  item_owner *owner = item_owner_find (item);
+
+  if (owner != NULL)
+    {
+      free (owner->name);
+      free (owner->description);
+      item_owner_unregister (item);
+    }
+
+  free_item (item);
+}
+
+static void
+item_release_and_maybe_free (ITEM *item)
+{
+  if (!item_decrease_refcount (item))
+    {
+      scm_misc_error ("garbage collection of item",
+                      "refcount underflow", SCM_EOL);
+    }
+
+  if (item_get_refcount (item) == 0)
+    item_free_underlying (item);
+}
+
 /* item -- in C, an ITEM *.  In Scheme, a foreign object that contains the
  * pointer */
 
 void
 item_init_refcount (ITEM *item)
 {
-  set_item_userptr (item, (void *) 1);
+  item_owner *owner = item_owner_find (item);
+
+  if (owner != NULL)
+    {
+      owner->refcount = 1;
+      return;
+    }
+
+  owner = scm_malloc (sizeof (*owner));
+  owner->item = item;
+  owner->refcount = 1;
+  owner->name = NULL;
+  owner->description = NULL;
+  owner->next = item_owners;
+  item_owners = owner;
 }
 
 bool
 item_increase_refcount (ITEM *item)
 {
-  void *ptr = item_userptr (item);
-  if (ptr >= (void *) INT_MAX)
+  item_owner *owner = item_owner_find (item);
+
+  if (owner == NULL)
     return FALSE;
 
-  set_item_userptr (item, ptr + 1);
+  if (owner->refcount >= INT_MAX)
+    return FALSE;
+
+  owner->refcount++;
   return TRUE;
 }
 
 bool
 item_decrease_refcount (ITEM *item)
 {
-  void *ptr = item_userptr (item);
-  if (ptr == (void *) 0)
+  item_owner *owner = item_owner_find (item);
+
+  if (owner == NULL || owner->refcount == 0)
     return FALSE;
-  set_item_userptr (item, ptr - 1);
+
+  owner->refcount--;
   return TRUE;
 }
 
 int
 item_get_refcount (ITEM *item)
 {
-  return (int) item_userptr (item);
+  item_owner *owner = item_owner_find (item);
+
+  if (owner == NULL)
+    return 0;
+
+  return owner->refcount;
 }
 
 SCM
@@ -95,6 +190,9 @@ gucu_new_item (SCM name, SCM description)
   ITEM *c_item = new_item (c_name, c_description);
   if (c_item == NULL)
     {
+      free (c_name);
+      free (c_description);
+
       if (errno == E_BAD_ARGUMENT)
         {
           scm_error_scm (scm_from_locale_symbol ("ncurses"),
@@ -115,6 +213,17 @@ gucu_new_item (SCM name, SCM description)
 
   /* This is a new item, so its refcount should be one. */
   item_init_refcount (c_item);
+
+  item_owner *owner = item_owner_find (c_item);
+  if (owner == NULL)
+    {
+      free (c_name);
+      free (c_description);
+      free_item (c_item);
+      scm_misc_error ("new-item", "internal tracking failure", SCM_EOL);
+    }
+  owner->name = c_name;
+  owner->description = c_description;
 
   SCM ret = _scm_from_item (c_item);
 
@@ -168,24 +277,8 @@ gc_free_item (SCM item)
   ITEM *m = _scm_to_item (item);
   if (m != NULL)
     {
-      item_decrease_refcount (m);
-      if (item_get_refcount (m) == 0)
-        {
-          // Since no other #<menu> or #<item> is using the underlying
-          // ITEM *, we can free it.
-
-          // Discarding this const qualifier below is intentional
-          free (item_name (m));
-          free (item_description (m));
-          free_item (m);
-          scm_foreign_object_set_x (item, 0, NULL);
-        }
-      else
-        {
-          // Since some other #<menu> or #<item> has a reference to
-          // this ITEM *, we just detach it.
-          scm_foreign_object_set_x (item, 0, NULL);
-        }
+      item_release_and_maybe_free (m);
+      scm_foreign_object_set_x (item, 0, NULL);
     }
 }
 
@@ -263,10 +356,22 @@ gc_free_menu (SCM x)
       // succeeds, the list of ITEM * provided by menu_items will no
       // longer be valid.
       int len = item_count (menu);
-      ITEM **pitem = menu_items (menu);
-      ITEM **pitem_store = scm_malloc (sizeof (ITEM *) * len);
-      for (i = 0; i < len; i++)
-        pitem_store[i] = pitem[i];
+      ITEM **pitem_store = NULL;
+
+      if (len > 0)
+        {
+          ITEM **pitem = menu_items (menu);
+          if (pitem != NULL)
+            {
+              pitem_store = scm_malloc (sizeof (ITEM *) * len);
+              for (i = 0; i < len; i++)
+                pitem_store[i] = pitem[i];
+            }
+          else
+            {
+              len = 0;
+            }
+        }
 
       // Next, we try to free the menu.  Note that if the menu freeing
       // is successful, ncurses will modify this menu's items to no
@@ -278,13 +383,15 @@ gc_free_menu (SCM x)
 
       if (retval == E_BAD_ARGUMENT)
         {
-          free (pitem_store);
+          if (pitem_store != NULL)
+            free (pitem_store);
           scm_misc_error ("garbage collection of menu", "bad argument",
                           SCM_EOL);
         }
       else if (retval == E_SYSTEM_ERROR)
         {
-          free (pitem_store);
+          if (pitem_store != NULL)
+            free (pitem_store);
           scm_misc_error ("garbage collection of menu", "system error",
                           SCM_EOL);
         }
@@ -302,7 +409,8 @@ gc_free_menu (SCM x)
             }
           else
             {
-              free (pitem_store);
+              if (pitem_store != NULL)
+                free (pitem_store);
               scm_misc_error ("garbage collection of menu", "posted",
                               SCM_EOL);
             }
@@ -310,39 +418,15 @@ gc_free_menu (SCM x)
 
       // If we get this far, the menu is now detached from the menu items.
 
-      // It is a violation of the Ncurses Menu library to keep using an item
-      // after the menu is gone, but, scheme programmers expect to be
-      // able to use menu items and menus separately.  When a menu
-      // is freed, its menu items still hold references to one another
-      // to organize themselves in a doubly linked list, which frustrates
-      // garbage collection.  This doubly-linked list deteched here.
-      for (i = 0; i < len; i++)
-        {
-          pitem_store[i]->left = NULL;
-          pitem_store[i]->right = NULL;
-          pitem_store[i]->up = NULL;
-          pitem_store[i]->down = NULL;
-        }
-
       // Decrease the refcount on these items, and maybe free them.
       for (i = 0; i < len; i++)
         {
-          if (!item_decrease_refcount (pitem_store[i]))
-            {
-              // Supposed to be impossible to hit this error
-              scm_misc_error ("garbage collection of menu",
-                              "refcount underflow", SCM_EOL);
-            }
-          if (item_get_refcount (pitem_store[i]) == 0)
-            {
-              free (item_name (pitem_store[i]));
-              free (item_description (pitem_store[i]));
-              free_item (pitem_store[i]);
-            }
+          item_release_and_maybe_free (pitem_store[i]);
         }
 
       // Free our storage of the ITEM *
-      free (pitem_store);
+      if (pitem_store != NULL)
+        free (pitem_store);
 
       scm_foreign_object_set_x (x, 0, NULL);
     }
@@ -412,8 +496,11 @@ gucu_new_menu (SCM items)
       c_items[i] = _scm_to_item (entry);
       if (!item_increase_refcount (c_items[i]))
         {
-          // Zero out this array so that it can be garbage collected.
-          memset (c_items, 0, (len + 1) * sizeof (ITEM *));
+          size_t j;
+          for (j = 0; j < i; j++)
+            item_decrease_refcount (c_items[j]);
+
+          free (c_items);
 
           scm_misc_error ("new-menu", "too many references on item ~s",
                           scm_list_1 (entry));
@@ -427,6 +514,9 @@ gucu_new_menu (SCM items)
 
   if (menu == NULL)
     {
+      for (i = 0; i < len; i++)
+        item_decrease_refcount (c_items[i]);
+
       free (c_items);
       if (errno == E_NOT_CONNECTED)
         {
