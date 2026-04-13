@@ -32,7 +32,6 @@ GUCU_API SCM gucu_cfgetospeed (SCM termios);
 GUCU_API SCM gucu_cfmakeraw_x (SCM termios);
 GUCU_API SCM gucu_cfsetispeed_x (SCM termios, SCM speed);
 GUCU_API SCM gucu_cfsetospeed_x (SCM termios, SCM speed);
-GUCU_API SCM gucu_cfsetspeed_x (SCM termios, SCM speed);
 #ifdef HAVE_POSIX_OPENPT
 GUCU_API SCM gucu_openpt (SCM flags);
 #endif
